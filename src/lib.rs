@@ -178,10 +178,7 @@ impl ThemeBridge {
 }
 
 #[cfg(feature = "watch")]
-fn spawn_portal_wake<C, F>(
-    weak: Weak<C>,
-    apply: Arc<F>,
-) -> Option<std::thread::JoinHandle<()>>
+fn spawn_portal_wake<C, F>(weak: Weak<C>, apply: Arc<F>) -> Option<std::thread::JoinHandle<()>>
 where
     C: ComponentHandle + 'static,
     F: Fn(&C, &TokenSet) + Send + Sync + 'static,
@@ -200,18 +197,16 @@ where
             ) else {
                 return;
             };
-            let Ok(signals) = proxy.receive_signal_with_args(
-                "SettingChanged",
-                &[(0, "org.freedesktop.appearance")],
-            ) else {
+            let Ok(signals) = proxy
+                .receive_signal_with_args("SettingChanged", &[(0, "org.freedesktop.appearance")])
+            else {
                 return;
             };
             for msg in signals {
                 let Ok((_ns, key, _value)): Result<
                     (String, String, zbus::zvariant::OwnedValue),
                     _,
-                > = msg.body().deserialize()
-                else {
+                > = msg.body().deserialize() else {
                     continue;
                 };
                 if key != "color-scheme" && key != "accent-color" {
