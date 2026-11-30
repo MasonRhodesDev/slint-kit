@@ -1,0 +1,17 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    uses: MasonRhodesDev/packaging-workflows/.github/workflows/rust-ci.yml@3d0c5630674f086918226d0140c51b97887c799f # v1
+    with:
+      pacman-deps: clang python ninja fontconfig freetype2 libxkbcommon wayland libx11 libxcursor libxi libxrandr
+      cargo-flags: --all-features
