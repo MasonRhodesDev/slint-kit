@@ -130,23 +130,11 @@ impl ThemeBridge {
             let Ok(event) = res else {
                 return;
             };
-            if !event.kind.is_modify() && !event.kind.is_create() {
+            if !is_token_file_event(&event) {
                 return;
             }
-            let relevant = event.paths.iter().any(|p| {
-                p.file_name()
-                    .and_then(|n| n.to_str())
-                    .is_some_and(|n| n == "tokens.json")
-            });
-            if !relevant {
+            if !debounce_ready(&mut last.lock(), Instant::now()) {
                 return;
-            }
-            {
-                let mut last = last.lock();
-                if last.elapsed() < Duration::from_millis(50) {
-                    return;
-                }
-                *last = Instant::now();
             }
             let weak = weak_watch.clone();
             let apply = apply_watch.clone();
@@ -209,7 +197,7 @@ where
                 > = msg.body().deserialize() else {
                     continue;
                 };
-                if key != "color-scheme" && key != "accent-color" {
+                if !is_appearance_key(&key) {
                     continue;
                 }
                 let weak = weak.clone();
@@ -223,4 +211,111 @@ where
             }
         })
         .ok()
+}
+
+#[cfg(feature = "watch")]
+const RELOAD_DEBOUNCE: Duration = Duration::from_millis(50);
+
+#[cfg(feature = "watch")]
+fn is_token_file_event(event: &Event) -> bool {
+    (event.kind.is_modify() || event.kind.is_create())
+        && event.paths.iter().any(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n == "tokens.json")
+        })
+}
+
+#[cfg(feature = "watch")]
+fn debounce_ready(last: &mut Instant, now: Instant) -> bool {
+    if now.saturating_duration_since(*last) < RELOAD_DEBOUNCE {
+        return false;
+    }
+    *last = now;
+    true
+}
+
+#[cfg(feature = "watch")]
+fn is_appearance_key(key: &str) -> bool {
+    key == "color-scheme" || key == "accent-color"
+}
+
+#[cfg(all(test, feature = "watch"))]
+mod watch_tests {
+    use super::*;
+    use notify::event::{AccessKind, CreateKind, DataChange, EventKind, ModifyKind, RemoveKind};
+
+    fn event(kind: EventKind, path: &str) -> Event {
+        Event::new(kind).add_path(PathBuf::from(path))
+    }
+
+    #[test]
+    fn token_file_modify_and_create_trigger_reload() {
+        let modify = EventKind::Modify(ModifyKind::Data(DataChange::Content));
+        let create = EventKind::Create(CreateKind::File);
+        assert!(is_token_file_event(&event(modify, "/x/lmtt/tokens.json")));
+        assert!(is_token_file_event(&event(create, "/x/lmtt/tokens.json")));
+    }
+
+    #[test]
+    fn other_files_and_event_kinds_are_ignored() {
+        let modify = EventKind::Modify(ModifyKind::Data(DataChange::Content));
+        assert!(!is_token_file_event(&event(
+            modify,
+            "/x/lmtt/tokens.json.tmp"
+        )));
+        assert!(!is_token_file_event(&event(modify, "/x/lmtt/config.toml")));
+        assert!(!is_token_file_event(&event(
+            EventKind::Remove(RemoveKind::File),
+            "/x/lmtt/tokens.json"
+        )));
+        assert!(!is_token_file_event(&event(
+            EventKind::Access(AccessKind::Any),
+            "/x/lmtt/tokens.json"
+        )));
+        assert!(!is_token_file_event(&Event::new(modify)));
+    }
+
+    #[test]
+    fn any_matching_path_in_a_multi_path_event_triggers_reload() {
+        let rename = EventKind::Modify(ModifyKind::Name(notify::event::RenameMode::Both));
+        let ev = Event::new(rename)
+            .add_path(PathBuf::from("/x/lmtt/.tokens.json.partial"))
+            .add_path(PathBuf::from("/x/lmtt/tokens.json"));
+        assert!(is_token_file_event(&ev));
+    }
+
+    #[test]
+    fn debounce_drops_bursts_and_accepts_after_the_window() {
+        let start = Instant::now();
+        let mut last = start;
+        assert!(!debounce_ready(
+            &mut last,
+            start + Duration::from_millis(10)
+        ));
+        assert_eq!(last, start);
+        assert!(debounce_ready(&mut last, start + RELOAD_DEBOUNCE));
+        assert_eq!(last, start + RELOAD_DEBOUNCE);
+        assert!(!debounce_ready(
+            &mut last,
+            start + RELOAD_DEBOUNCE + Duration::from_millis(1)
+        ));
+    }
+
+    #[test]
+    fn debounce_tolerates_a_clock_reading_earlier_than_last() {
+        let start = Instant::now() + Duration::from_secs(1);
+        let mut last = start;
+        assert!(!debounce_ready(&mut last, start - Duration::from_millis(5)));
+        assert_eq!(last, start);
+    }
+
+    #[test]
+    fn only_color_scheme_and_accent_color_wake_the_reload() {
+        assert!(is_appearance_key("color-scheme"));
+        assert!(is_appearance_key("accent-color"));
+        assert!(!is_appearance_key("contrast"));
+        assert!(!is_appearance_key("Color-Scheme"));
+        assert!(!is_appearance_key(""));
+    }
 }
