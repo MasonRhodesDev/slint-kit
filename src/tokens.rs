@@ -134,7 +134,7 @@ pub fn kit_color_bindings(tokens: &TokenSet) -> Vec<(&'static str, Color)> {
 
 pub fn parse_hex(s: &str) -> Option<Color> {
     let s = s.trim().trim_start_matches('#');
-    if s.len() != 6 {
+    if s.len() != 6 || !s.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
     }
     let r = u8::from_str_radix(&s[0..2], 16).ok()?;
@@ -228,6 +228,13 @@ mod tests {
             "#ff 000",
             "#ÿÿÿ",
         ] {
+            assert_eq!(parse_hex(bad), None, "{bad:?} should not parse");
+        }
+    }
+
+    #[test]
+    fn parse_hex_rejects_multibyte_input_without_panicking() {
+        for bad in ["aÿÿb", "#aÿÿb", "ÿÿÿ", "a\u{20ac}bc", "+1+2+3"] {
             assert_eq!(parse_hex(bad), None, "{bad:?} should not parse");
         }
     }
