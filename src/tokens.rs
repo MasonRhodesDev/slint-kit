@@ -151,3 +151,221 @@ pub fn embedded_fallback(mode: &str) -> TokenSet {
         colors: lmtt_core::fallback::fallback_colors(mode),
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MISSING: Color = Color::from_argb_u8(0xff, 0x12, 0x13, 0x1a);
+
+    const BOUND_ROLES: &[&str] = &[
+        "primary",
+        "on_primary",
+        "primary_container",
+        "on_primary_container",
+        "secondary",
+        "on_secondary",
+        "tertiary",
+        "on_tertiary",
+        "surface",
+        "on_surface",
+        "surface_variant",
+        "on_surface_variant",
+        "surface_container",
+        "surface_container_high",
+        "surface_container_highest",
+        "outline",
+        "outline_variant",
+        "background",
+        "on_background",
+        "error",
+        "on_error",
+    ];
+
+    fn tokens(mode: &str, pairs: &[(&str, (u8, u8, u8))]) -> TokenSet {
+        TokenSet {
+            mode: mode.to_string(),
+            colors: pairs
+                .iter()
+                .map(|(k, (r, g, b))| (k.to_string(), Color::from_rgb_u8(*r, *g, *b)))
+                .collect(),
+        }
+    }
+
+    fn binding(bindings: &[(&'static str, Color)], name: &str) -> Color {
+        bindings
+            .iter()
+            .find(|(n, _)| *n == name)
+            .map(|(_, c)| *c)
+            .unwrap_or_else(|| panic!("no binding named {name}"))
+    }
+
+    #[test]
+    fn parse_hex_accepts_six_digits_with_or_without_hash() {
+        assert_eq!(
+            parse_hex("#ff8000"),
+            Some(Color::from_rgb_u8(0xff, 0x80, 0x00))
+        );
+        assert_eq!(
+            parse_hex("ff8000"),
+            Some(Color::from_rgb_u8(0xff, 0x80, 0x00))
+        );
+        assert_eq!(
+            parse_hex("  #A1b2C3\n"),
+            Some(Color::from_rgb_u8(0xa1, 0xb2, 0xc3))
+        );
+    }
+
+    #[test]
+    fn parse_hex_rejects_malformed_input() {
+        for bad in [
+            "",
+            "#",
+            "#fff",
+            "#ff80001",
+            "#ff800080",
+            "#gg0000",
+            "#ff 000",
+            "#ÿÿÿ",
+        ] {
+            assert_eq!(parse_hex(bad), None, "{bad:?} should not parse");
+        }
+    }
+
+    #[test]
+    fn theme_mode_is_light_only_for_light() {
+        assert_eq!(theme_mode("light"), ThemeMode::Light);
+        assert_eq!(theme_mode("LIGHT"), ThemeMode::Light);
+        assert_eq!(theme_mode("dark"), ThemeMode::Dark);
+        assert_eq!(theme_mode(""), ThemeMode::Dark);
+        assert_eq!(theme_mode("sepia"), ThemeMode::Dark);
+    }
+
+    #[test]
+    fn is_dark_treats_anything_but_light_as_dark() {
+        assert!(!tokens("light", &[]).is_dark());
+        assert!(!tokens("Light", &[]).is_dark());
+        assert!(tokens("dark", &[]).is_dark());
+        assert!(tokens("", &[]).is_dark());
+    }
+
+    #[test]
+    fn get_returns_the_missing_color_for_unknown_keys() {
+        let t = tokens("dark", &[("primary", (1, 2, 3))]);
+        assert_eq!(t.get("primary"), Color::from_rgb_u8(1, 2, 3));
+        assert_eq!(t.get("nope"), MISSING);
+    }
+
+    #[test]
+    fn get_or_prefers_key_then_fallback_then_missing() {
+        let t = tokens("dark", &[("surface", (1, 1, 1)), ("background", (2, 2, 2))]);
+        assert_eq!(
+            t.get_or("surface", "background"),
+            Color::from_rgb_u8(1, 1, 1)
+        );
+        assert_eq!(
+            t.get_or("surface_container", "surface"),
+            Color::from_rgb_u8(1, 1, 1)
+        );
+        assert_eq!(t.get_or("nope", "also_nope"), MISSING);
+    }
+
+    #[test]
+    fn scheme_conversion_keeps_valid_colors_and_drops_invalid_ones() {
+        let scheme = ColorScheme {
+            version: SCHEMA_VERSION,
+            mode: ThemeMode::Light,
+            colors: HashMap::from([
+                ("primary".to_string(), "#102030".to_string()),
+                ("error".to_string(), "not a color".to_string()),
+                ("outline".to_string(), "#abc".to_string()),
+            ]),
+        };
+        let t = token_set_from_scheme(scheme);
+        assert_eq!(t.mode, "light");
+        assert_eq!(t.colors.len(), 1);
+        assert_eq!(t.get("primary"), Color::from_rgb_u8(0x10, 0x20, 0x30));
+        assert_eq!(t.get("error"), MISSING);
+    }
+
+    #[test]
+    fn embedded_fallback_is_complete_for_both_modes() {
+        for (mode, expect) in [("dark", "dark"), ("light", "light"), ("other", "dark")] {
+            let t = embedded_fallback(mode);
+            assert_eq!(t.mode, expect);
+            let raw = lmtt_core::fallback::fallback_colors(theme_mode(mode));
+            assert_eq!(t.colors.len(), raw.len(), "every fallback color parses");
+            for key in BOUND_ROLES {
+                assert!(t.colors.contains_key(*key), "{mode}: fallback lacks {key}");
+            }
+        }
+    }
+
+    #[test]
+    fn embedded_fallback_modes_differ() {
+        assert_ne!(
+            embedded_fallback("dark").get("background"),
+            embedded_fallback("light").get("background")
+        );
+    }
+
+    #[test]
+    fn bindings_cover_every_theme_property_once() {
+        let b = kit_color_bindings(&tokens("dark", &[]));
+        assert_eq!(b.len(), 36);
+        let mut names: Vec<_> = b.iter().map(|(n, _)| *n).collect();
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(names.len(), b.len());
+    }
+
+    #[test]
+    fn bindings_follow_fallback_chains_for_sparse_schemes() {
+        let t = tokens(
+            "dark",
+            &[
+                ("background", (1, 1, 1)),
+                ("on_background", (2, 2, 2)),
+                ("outline", (3, 3, 3)),
+                ("primary", (4, 4, 4)),
+            ],
+        );
+        let b = kit_color_bindings(&t);
+        let c = |r| Color::from_rgb_u8(r, r, r);
+        assert_eq!(binding(&b, "surface"), c(1));
+        assert_eq!(binding(&b, "on-surface"), c(2));
+        assert_eq!(binding(&b, "fg"), c(2));
+        assert_eq!(binding(&b, "outline-variant"), c(3));
+        assert_eq!(binding(&b, "border"), c(3));
+        assert_eq!(binding(&b, "accent"), c(4));
+        assert_eq!(binding(&b, "page-bg"), c(1));
+        assert_eq!(binding(&b, "canvas-bg"), c(1));
+        assert_eq!(binding(&b, "surface-container"), MISSING);
+        assert_eq!(binding(&b, "error"), MISSING);
+    }
+
+    #[test]
+    fn bindings_alias_semantic_names_to_material_roles() {
+        let t = embedded_fallback("dark");
+        let b = kit_color_bindings(&t);
+        for (alias, role) in [
+            ("page-bg", "background"),
+            ("panel-bg", "surface-container"),
+            ("panel-bg-high", "surface-container-high"),
+            ("fg", "on-surface"),
+            ("fg-muted", "on-surface-variant"),
+            ("border", "outline-variant"),
+            ("accent", "primary"),
+            ("on-accent", "on-primary"),
+            ("danger", "error"),
+            ("on-danger", "on-error"),
+            ("selection-bg", "primary-container"),
+            ("canvas-bg", "background"),
+            ("tile-bg", "surface-container-high"),
+            ("tile-selected", "primary-container"),
+            ("warning-fg", "secondary"),
+        ] {
+            assert_eq!(binding(&b, alias), binding(&b, role), "{alias} vs {role}");
+        }
+    }
+}
