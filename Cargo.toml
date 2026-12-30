@@ -2,6 +2,7 @@
 name = "slint-kit"
 version = "0.2.0"
 edition = "2021"
+publish = false
 license = "MIT"
 description = "Shared Slint Theme global + LMTT Material You token bridge"
 repository = "https://github.com/MasonRhodesDev/slint-kit"

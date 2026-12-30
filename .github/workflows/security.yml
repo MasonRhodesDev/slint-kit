@@ -1,0 +1,19 @@
+name: Security audit
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "41 4 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  security:
+    uses: MasonRhodesDev/packaging-workflows/.github/workflows/security.yml@6309367ddb2f0aa307283eb2ec0927d5d20b78e9 # v1.5.0
