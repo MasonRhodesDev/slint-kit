@@ -12,7 +12,7 @@ slint = { version = "1.17", default-features = false, features = ["std", "compat
 lmtt-core = { git = "https://github.com/MasonRhodesDev/linux-multi-theme-toggle", rev = "344529cd124c131da40409b152bc1604eebd53d0" }
 notify = { version = "6", optional = true }
 parking_lot = { version = "0.12", optional = true }
-zbus = { version = "4.4", default-features = false, features = ["async-io"], optional = true }
+zbus = { version = "5.19.2", default-features = false, features = ["blocking-api", "async-io"], optional = true }
 
 [features]
 default = ["watch"]
