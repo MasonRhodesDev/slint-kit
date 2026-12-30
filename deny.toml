@@ -5,6 +5,7 @@ all-features = true
 version = 2
 yanked = "deny"
 ignore = [
+    { id = "RUSTSEC-2024-0436", reason = "expires 2027-02-19: paste, unmaintained and without a fixed version; pulled in only by the image decoder tree of slint 1.17" },
     { id = "RUSTSEC-2026-0192", reason = "expires 2027-02-19: ttf-parser, unmaintained and without a fixed version; pinned by slint 1.17's renderer tree" },
     { id = "RUSTSEC-2026-0206", reason = "expires 2027-02-19: rustybuzz, unmaintained and without a fixed version; pinned by slint 1.17's renderer tree" },
     { id = "RUSTSEC-2026-0370", reason = "expires 2027-02-19: zvariant, merged into zbus 6; held at zbus 5 by slint 1.17's winit backend" },
@@ -22,6 +23,7 @@ allow = [
     "BSD-2-Clause",
     "BSD-3-Clause",
     "ISC",
+    "NCSA",
     "Zlib",
     "Unicode-3.0",
     "BSL-1.0",
